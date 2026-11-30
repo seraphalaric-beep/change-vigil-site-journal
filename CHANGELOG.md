@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Updated Vite to 8.4.0 for the WordPress admin and toolbar builds.
+
 ## 1.2.4
 
 * Apply the Memory Well artwork to the admin header, Activity empty state and Dashboard widget. Refresh the directory screenshots.
