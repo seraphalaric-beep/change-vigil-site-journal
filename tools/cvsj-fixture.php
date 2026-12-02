@@ -2585,6 +2585,33 @@ try {
             fixture_check( false !== $deleted );
             wp_send_json( [ 'deleted' => $deleted ] );
 
+        case 'scheduled_report_storage_probe':
+            $history_id = strtolower( sanitize_text_field( (string) ( $_POST['id'] ?? '' ) ) );
+            foreach ( (array) get_option( ScheduledReports::HISTORY, [] ) as $entry ) {
+                if ( ! hash_equals( (string) ( $entry['id'] ?? '' ), $history_id ) ) {
+                    continue;
+                }
+                $name = (string) ( $entry['file'] ?? '' );
+                fixture_check( (bool) preg_match( '/\Areport-[a-f0-9]{32}\.(?:csv|html)\z/', $name ) );
+                $uploads = wp_upload_dir( null, false );
+                $directory = trailingslashit( $uploads['basedir'] ) . 'lanternmote-private-reports-' . get_current_blog_id();
+                $file = trailingslashit( $directory ) . $name;
+                $bytes = file_get_contents( $file );
+                fixture_check( is_string( $bytes ) && str_starts_with( $bytes, 'LMR1' ) );
+                $key = base64_decode( (string) get_option( 'cvsj_report_archive_key' ), true );
+                $plain = openssl_decrypt( substr( $bytes, 32 ), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr( $bytes, 4, 12 ), substr( $bytes, 16, 16 ), $name );
+                fixture_check( is_string( $plain ) && str_contains( $plain, 'SCHEDULED_REPORT_ROW_1001' ) );
+                if ( ! empty( $_POST['simulate_legacy'] ) ) {
+                    $legacy = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lanternmote-change-log-' . substr( hash( 'sha256', (string) get_option( 'siteurl' ) . (string) $wpdb->prefix . (string) get_current_blog_id() ), 0, 16 ) . DIRECTORY_SEPARATOR . 'history';
+                    fixture_check( wp_mkdir_p( $legacy ) && chmod( $legacy, 0700 ) );
+                    $legacy_file = trailingslashit( $legacy ) . $name;
+                    fixture_check( false !== file_put_contents( $legacy_file, $plain ) && chmod( $legacy_file, 0600 ) );
+                    fixture_check( unlink( $file ) );
+                }
+                wp_send_json( [ 'encrypted' => true, 'url' => trailingslashit( $uploads['baseurl'] ) . basename( $directory ) . '/' . $name, 'sha256' => hash( 'sha256', $plain ) ] );
+            }
+            wp_send_json_error( 'The report history copy was not found.', 404 );
+
         case 'scheduled_report_expire_history':
             $history_id = strtolower( sanitize_text_field( (string) ( $_POST['id'] ?? '' ) ) );
             if ( ! preg_match( '/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i', $history_id ) ) {
@@ -2603,7 +2630,7 @@ try {
             if ( ! preg_match( '/\Areport-[a-f0-9]{32}\.(?:csv|html)\z/', $archive_name ) ) {
                 wp_send_json_error( 'The report history copy was not found.', 404 );
             }
-            $archive_directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lanternmote-change-log-' . substr( hash( 'sha256', (string) get_option( 'siteurl' ) . (string) $wpdb->prefix . (string) get_current_blog_id() ), 0, 16 ) . DIRECTORY_SEPARATOR . 'history';
+            $archive_directory = trailingslashit( wp_upload_dir( null, false )['basedir'] ) . 'lanternmote-private-reports-' . get_current_blog_id();
             $archive_path = $archive_directory . DIRECTORY_SEPARATOR . $archive_name;
             fixture_check( file_exists( $archive_path ) && update_option( ScheduledReports::HISTORY, $history, false ) );
             ScheduledReports::tick();
