@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.5 (release candidate)
+
+- Document optional SMS and Slack external services and transmission conditions.
+- Move retained scheduled reports to encrypted site-specific uploads storage, with verified legacy migration.
+- Require explicit REST capabilities while retaining delegated viewer/manager access.
+- Restore default WordPress menu placement for site and network navigation.
+
 ## Unreleased
 
 * Updated Vite to 8.4.0 for the WordPress admin and toolbar builds.

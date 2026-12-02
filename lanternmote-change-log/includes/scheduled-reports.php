@@ -186,6 +186,12 @@ final class ScheduledReports {
             if ( false === $path || ! is_string( $contents ) ) {
                 break;
             }
+            if ( str_starts_with( basename( dirname( $path ) ), 'lanternmote-private-reports-' ) ) {
+                $contents = self::decrypt_archive( $contents, basename( $path ) );
+                if ( ! is_string( $contents ) ) {
+                    break;
+                }
+            }
             $extension = 'html' === $format ? 'html' : 'csv';
             $filename = sanitize_file_name( 'activity-report-' . gmdate( 'Y-m-d-His', max( 0, (int) ( $entry['occurred_at'] ?? time() ) ) ) . '.' . $extension );
             while ( ob_get_level() ) {
@@ -1001,7 +1007,7 @@ final class ScheduledReports {
         return $resolved;
     }
 
-    private static function archive_directory(): string|\WP_Error {
+    private static function legacy_archive_directory(): string|\WP_Error {
         $temporary = self::temp_directory();
         if ( is_wp_error( $temporary ) ) {
             return $temporary;
@@ -1025,6 +1031,122 @@ final class ScheduledReports {
         return $resolved;
     }
 
+    /**
+     * Retained copies use site-specific uploads storage and authenticated encryption.
+     * The old temporary directory is only consulted to migrate existing history.
+     */
+    private static function archive_directory(): string|\WP_Error {
+        $filesystem = self::filesystem();
+        if ( is_wp_error( $filesystem ) ) {
+            return $filesystem;
+        }
+        $uploads = wp_upload_dir( null, false );
+        $base = $uploads['basedir'] ?? '';
+        if ( ! empty( $uploads['error'] ) || ! is_string( $base ) || '' === $base || ! wp_mkdir_p( $base ) ) {
+            return new \WP_Error( 'cvsj_report_archive', __( 'The uploads directory is unavailable.', 'lanternmote-change-log' ) );
+        }
+        $root = realpath( $base );
+        if ( false === $root ) {
+            return new \WP_Error( 'cvsj_report_archive', __( 'The uploads directory could not be resolved.', 'lanternmote-change-log' ) );
+        }
+        $directory = trailingslashit( $root ) . 'lanternmote-private-reports-' . get_current_blog_id();
+        if ( is_link( $directory ) || ( ! $filesystem->is_dir( $directory ) && ! $filesystem->mkdir( $directory, 0700 ) )
+            || ! self::set_private_permissions( $directory, 0700 ) ) {
+            return new \WP_Error( 'cvsj_report_archive', __( 'The private report history directory could not be secured.', 'lanternmote-change-log' ) );
+        }
+        $resolved = realpath( $directory );
+        if ( false === $resolved || ! $filesystem->is_writable( $resolved )
+            || wp_normalize_path( dirname( $resolved ) ) !== wp_normalize_path( $root ) ) {
+            return new \WP_Error( 'cvsj_report_archive', __( 'The private report history directory failed its location check.', 'lanternmote-change-log' ) );
+        }
+        $guards = [
+            '.htaccess' => "Require all denied\n",
+            'web.config' => '<?xml version="1.0"?><configuration><system.webServer><security><authorization><remove users="*" roles="" verbs=""/><add accessType="Deny" users="*"/></authorization></security></system.webServer></configuration>',
+            'index.php' => '<?php exit;',
+        ];
+        foreach ( $guards as $name => $contents ) {
+            $path = trailingslashit( $resolved ) . $name;
+            if ( is_link( $path ) || ( ! $filesystem->exists( $path ) && ! $filesystem->put_contents( $path, $contents, 0600 ) ) ) {
+                return new \WP_Error( 'cvsj_report_archive', __( 'The private report directory protection could not be written.', 'lanternmote-change-log' ) );
+            }
+        }
+        return $resolved;
+    }
+
+    private static function archive_key( bool $create = false ): string|false {
+        $stored = get_option( 'cvsj_report_archive_key', '' );
+        if ( '' === $stored && $create ) {
+            try {
+                add_option( 'cvsj_report_archive_key', base64_encode( random_bytes( 32 ) ), '', false );
+            } catch ( \Throwable $error ) {
+                return false;
+            }
+            $stored = get_option( 'cvsj_report_archive_key', '' );
+        }
+        $key = is_string( $stored ) ? base64_decode( $stored, true ) : false;
+        return is_string( $key ) && 32 === strlen( $key ) ? $key : false;
+    }
+
+    private static function encrypt_archive( string $contents, string $filename ): string|false {
+        $key = self::archive_key( true );
+        if ( false === $key || ! function_exists( 'openssl_encrypt' ) || strlen( $contents ) > self::MAX_REPORT_BYTES ) {
+            return false;
+        }
+        try {
+            $iv = random_bytes( 12 );
+            $tag = '';
+            $cipher = openssl_encrypt( $contents, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, $filename, 16 );
+            return is_string( $cipher ) && 16 === strlen( $tag ) ? 'LMR1' . $iv . $tag . $cipher : false;
+        } catch ( \Throwable $error ) {
+            return false;
+        }
+    }
+
+    private static function decrypt_archive( string $contents, string $filename ): string|false {
+        $key = self::archive_key();
+        if ( false === $key || ! function_exists( 'openssl_decrypt' ) || ! str_starts_with( $contents, 'LMR1' )
+            || strlen( $contents ) < 32 || strlen( $contents ) > self::MAX_REPORT_BYTES + 32 ) {
+            return false;
+        }
+        return openssl_decrypt( substr( $contents, 32 ), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr( $contents, 4, 12 ), substr( $contents, 16, 16 ), $filename );
+    }
+
+    private static function archive_path( string $directory, string $filename ): string|false {
+        $candidate = trailingslashit( $directory ) . $filename;
+        $path = realpath( $candidate );
+        return false !== $path && is_file( $path ) && ! is_link( $candidate )
+            && wp_normalize_path( dirname( $path ) ) === wp_normalize_path( $directory ) ? $path : false;
+    }
+
+    private static function migrate_archive( string $filename, string $directory ): string|false {
+        $legacy = self::legacy_archive_directory();
+        if ( is_wp_error( $legacy ) ) {
+            return false;
+        }
+        $old = self::archive_path( $legacy, $filename );
+        $filesystem = self::filesystem();
+        if ( false === $old || is_wp_error( $filesystem ) ) {
+            return false;
+        }
+        $contents = $filesystem->get_contents( $old );
+        $encrypted = is_string( $contents ) ? self::encrypt_archive( $contents, $filename ) : false;
+        $target = trailingslashit( $directory ) . $filename;
+        if ( false === $encrypted || is_link( $target ) || $filesystem->exists( $target ) ) {
+            return false;
+        }
+        if ( ! $filesystem->put_contents( $target, $encrypted, 0600 ) || ! self::set_private_permissions( $target, 0600 ) ) {
+            $filesystem->delete( $target );
+            return false;
+        }
+        $verified = $filesystem->get_contents( $target );
+        if ( ! is_string( $verified ) || self::decrypt_archive( $verified, $filename ) !== $contents ) {
+            $filesystem->delete( $target );
+            return false;
+        }
+        $filesystem->delete( $old );
+        return self::archive_path( $directory, $filename );
+    }
+
     private static function archive_job( array $job ): string {
         $format = in_array( $job['format'] ?? '', [ 'csv', 'html' ], true ) ? $job['format'] : '';
         if ( '' === $format || ! self::valid_job_file( $job ) || ! self::make_archive_room() ) {
@@ -1045,8 +1167,9 @@ final class ScheduledReports {
             return '';
         }
         $contents = $filesystem->get_contents( $job['path'] );
-        if ( ! is_string( $contents ) || strlen( $contents ) > self::MAX_REPORT_BYTES || $filesystem->exists( $path )
-            || ! $filesystem->put_contents( $path, $contents, 0600 ) || ! self::set_private_permissions( $path, 0600 ) ) {
+        $encrypted = is_string( $contents ) ? self::encrypt_archive( $contents, $filename ) : false;
+        if ( false === $encrypted || $filesystem->exists( $path ) || is_link( $path )
+            || ! $filesystem->put_contents( $path, $encrypted, 0600 ) || ! self::set_private_permissions( $path, 0600 ) ) {
             $filesystem->delete( $path );
             return '';
         }
@@ -1086,22 +1209,34 @@ final class ScheduledReports {
             return false;
         }
         $directory = self::archive_directory();
-        if ( is_wp_error( $directory ) ) {
-            return false;
+        if ( ! is_wp_error( $directory ) ) {
+            $path = self::archive_path( $directory, $filename );
+            if ( false !== $path ) {
+                return $path;
+            }
+            $path = self::migrate_archive( $filename, $directory );
+            if ( false !== $path ) {
+                return $path;
+            }
         }
-        $candidate = $directory . DIRECTORY_SEPARATOR . $filename;
-        $path = realpath( $candidate );
-        return false !== $path && ! is_link( $candidate )
-            && strtolower( dirname( wp_normalize_path( $path ) ) ) === strtolower( wp_normalize_path( $directory ) )
-                ? $path
-                : false;
+        // Keep pre-upgrade reports accessible if migration cannot yet complete.
+        $legacy = self::legacy_archive_directory();
+        return is_wp_error( $legacy ) ? false : self::archive_path( $legacy, $filename );
     }
 
     private static function delete_archive_file( string $filename ): void {
-        $path = self::valid_archive_file( $filename );
+        if ( ! preg_match( '/\Areport-[a-f0-9]{32}\.(?:csv|html)\z/', $filename ) ) {
+            return;
+        }
         $filesystem = self::filesystem();
-        if ( false !== $path && ! is_wp_error( $filesystem ) ) {
-            $filesystem->delete( $path );
+        if ( is_wp_error( $filesystem ) ) {
+            return;
+        }
+        foreach ( [ self::archive_directory(), self::legacy_archive_directory() ] as $directory ) {
+            $path = is_wp_error( $directory ) ? false : self::archive_path( $directory, $filename );
+            if ( false !== $path ) {
+                $filesystem->delete( $path );
+            }
         }
     }
 
@@ -1117,6 +1252,16 @@ final class ScheduledReports {
             return [ 'removed' => false, 'error' => __( 'Private report copies could not be checked during data erasure.', 'lanternmote-change-log' ) ];
         }
         $files = self::directory_files( $directory, $filesystem );
+        $legacy = self::legacy_archive_directory();
+        if ( ! is_wp_error( $legacy ) && ! is_wp_error( $files ) ) {
+            $old_files = self::directory_files( $legacy, $filesystem );
+            if ( is_wp_error( $old_files ) ) {
+                return [ 'removed' => false, 'error' => __( 'Legacy report copies could not be checked during data erasure.', 'lanternmote-change-log' ) ];
+            }
+            $files = array_merge( $files, $old_files );
+        } elseif ( is_wp_error( $legacy ) ) {
+            $failed = true;
+        }
         if ( is_wp_error( $files ) ) {
             return [ 'removed' => false, 'error' => __( 'Private report copies could not be checked during data erasure.', 'lanternmote-change-log' ) ];
         }
