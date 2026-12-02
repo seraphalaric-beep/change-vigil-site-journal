@@ -36,7 +36,7 @@ final class Admin {
         self::$screen = add_menu_page(
             __( 'Lanternmote', 'lanternmote-change-log' ),
             __( 'Lanternmote', 'lanternmote-change-log' ),
-            self::CAPABILITY, self::SLUG, [ self::class, 'render' ], 'dashicons-list-view', 3
+            self::CAPABILITY, self::SLUG, [ self::class, 'render' ], 'dashicons-list-view'
         );
     }
 
@@ -47,7 +47,7 @@ final class Admin {
         self::$network_screen = add_menu_page(
             __( 'Network Lanternmote', 'lanternmote-change-log' ),
             __( 'Lanternmote', 'lanternmote-change-log' ),
-            'manage_network', 'lanternmote-change-log-network', [ self::class, 'render_network' ], 'dashicons-list-view', 3
+            'manage_network', 'lanternmote-change-log-network', [ self::class, 'render_network' ], 'dashicons-list-view'
         );
     }
 
@@ -289,24 +289,27 @@ final class Admin {
     }
 
     public static function allowed(): bool {
-        return self::can_view();
+        return is_user_logged_in() && current_user_can( self::CAPABILITY );
     }
 
     public static function manage_allowed(): bool {
-        return self::can_manage();
+        return is_user_logged_in() && current_user_can( 'cvsj_manage_activity' );
     }
 
     public static function sessions_allowed(): bool {
-        return self::can_manage() && ( ! is_multisite() || is_super_admin() );
+        return self::manage_allowed() && ( ! is_multisite() || is_super_admin() );
     }
 
     public static function network_allowed(): bool {
-        return is_multisite() && is_super_admin();
+        return is_user_logged_in() && is_multisite() && is_super_admin() && current_user_can( 'manage_network' );
     }
 
     public static function map_view_capability( array $caps, string $cap, int $user_id, array $args ): array {
         if ( self::CAPABILITY === $cap ) {
             return self::can_view( $user_id ) ? [ 'read' ] : [ 'do_not_allow' ];
+        }
+        if ( 'cvsj_manage_activity' === $cap ) {
+            return self::can_manage( $user_id ) ? [ 'read' ] : [ 'do_not_allow' ];
         }
         return $caps;
     }

@@ -4,7 +4,7 @@ Tags: activity log, audit log, history
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.3
-Stable tag: 1.2.4
+Stable tag: 1.2.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -26,7 +26,7 @@ Download a formatted HTML report using the current filters. Choose the event fie
 Review activity statistics by category, event type, severity, actor role, request source, or date. Date grouping supports daily, weekly, and monthly intervals. Statistics cannot include dates outside the site's configured retention period.
 Save up to 20 report templates with filters, grouping, selected event fields, branding choices, and up to five tags. Templates use a moving date window, stay on the site, and do not copy event records. Avoid personal information in tags. Settings downloads do not include templates. Templates are erased when the administrator selects the option to erase plugin data on uninstall.
 
-Managers can schedule saved reports daily, weekly, monthly, or quarterly as CSV or formatted HTML attachments. Reports are prepared in background batches and sent to addresses entered by the manager. Failed email delivery is retried after about five minutes and fifteen minutes. Up to ten private report copies can be downloaded from report history. Each attachment is limited to 10 MB, and copies are removed according to the site's retention period. Privacy erasure removes active and stored report copies because they can contain activity details. Email addresses stay on the site and are not included in settings downloads. Delivery history stores format, status, event count, time, and report name. WordPress scheduled tasks depend on site traffic, so delivery can be delayed on quiet sites.
+Managers can schedule saved reports daily, weekly, monthly, or quarterly as CSV or formatted HTML attachments. Reports are prepared in background batches and sent to addresses entered by the manager. Failed email delivery is retried after about five minutes and fifteen minutes. Up to ten private report copies can be downloaded from report history. Retained copies are encrypted in a site-specific WordPress uploads subdirectory; downloads require authorised manager access and a nonce. Existing copies are migrated from temporary storage when accessed. Keep database and file backups together because the database contains the report encryption key. Each attachment is limited to 10 MB, and copies are removed according to the site's retention period. Privacy erasure removes active and stored report copies because they can contain activity details. Email addresses stay on the site and are not included in settings downloads. Delivery history stores format, status, event count, time, and report name. WordPress scheduled tasks depend on site traffic, so delivery can be delayed on quiet sites.
 
 Managers can review and end WordPress sessions, and can optionally limit concurrent sessions or end inactive sessions. Administrators and activity managers are protected from automatic session policies. Existing sessions receive a grace period when idle expiry is first enabled. Last activity, browser and device labels, and IP display each have explicit privacy controls. On Multisite, only Super Admins can manage sessions because account sessions apply across the network.
 
@@ -34,7 +34,13 @@ Create immediate alert rules from recommended presets or match every condition o
 
 Slack and Twilio are optional external destinations. Their credentials and SMS numbers are encrypted using the site's WordPress keys, are excluded from settings downloads, and stay saved until removed in Settings. If the WordPress keys change, enter the credentials again. SMS numbers are not linked to WordPress account email addresses, so remove them manually when no longer needed. Selected event summaries, actor names, roles, item names, and severity are sent to the services chosen for each rule. External services apply their own message retention, and Twilio or carrier charges may apply to SMS.
 
-Activity begins when the plugin is activated. Records stay in your WordPress database. The plugin sends no telemetry. Optional email features use the WordPress mail service and recipients selected by an administrator. Slack and Twilio messages are sent only after an administrator saves credentials, selects a channel for a rule, and the rule matches an event. MainWP event transfer sends opted in child activity to its Dashboard.
+Activity begins when the plugin is activated. Records stay in your WordPress database. The plugin sends no telemetry. Optional email features use the WordPress mail service and recipients selected by an administrator. Slack and Twilio messages are sent only for configured matching alert rules (including delivery retries) or when an authorised manager explicitly sends a test message. MainWP event transfer sends opted in child activity to its Dashboard.
+
+== External services ==
+
+Twilio (optional SMS alerts): When a configured SMS alert rule matches an event, delivery is retried, or an authorised manager sends a test, the plugin sends an HTTPS request to https://api.twilio.com/2010-04-01/Accounts/ using the configured account SID and authentication token (HTTP Basic authentication), recipient telephone number, sender telephone number or Messaging Service SID, and message text (up to 320 characters). Alert text may include the site name, event summary, actor name or role, affected item and severity. Test messages contain test text. No Twilio request is made simply by installing or activating the plugin. Twilio and mobile carriers process messages to deliver SMS; their retention policies and charges may apply. [Terms of service](https://www.twilio.com/en-us/legal/tos) and [privacy notice](https://www.twilio.com/en-us/legal/privacy).
+
+Slack (optional alerts): Configured incoming webhooks receive the alert message text when a rule matches, on retries, or when an authorised manager sends a test. The webhook URL authenticates delivery. [Terms](https://slack.com/terms-of-service) and [privacy policy](https://slack.com/trust/privacy/privacy-policy).
 
 == Supported events ==
 

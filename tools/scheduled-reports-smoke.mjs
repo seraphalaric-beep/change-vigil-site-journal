@@ -212,6 +212,19 @@ try {
   assert.match(htmlCopy.headers()["content-type"], /text\/html/i);
   assert.match(await htmlCopy.text(), /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 
+  const probeResponse = await page.request.post(base + "/cvsj-fixture.php", { form: { operation: "scheduled_report_storage_probe", id: csvHistory.id, simulate_legacy: "1" } });
+  assert.equal(probeResponse.status(), 200, await probeResponse.text());
+  const probe = await probeResponse.json();
+  assert.equal(probe.encrypted, true);
+  const migrated = await page.request.get(csvHistory.download_url);
+  assert.equal(migrated.status(), 200, "Legacy report must remain downloadable after migration");
+  assert.equal(await migrated.text(), await csvCopy.text(), "Migration must preserve report bytes");
+  const migratedProbeResponse = await page.request.post(base + "/cvsj-fixture.php", { form: { operation: "scheduled_report_storage_probe", id: csvHistory.id } });
+  assert.equal(migratedProbeResponse.status(), 200, await migratedProbeResponse.text());
+  assert.equal((await migratedProbeResponse.json()).sha256, probe.sha256);
+  const direct = await editorContext.request.get(probe.url);
+  assert.doesNotMatch(await direct.text(), /SCHEDULED_REPORT_ROW_1001/, "Direct uploads access must never expose readable report data");
+
   const editorHistoryDownload = await editorContext.request.get(csvHistory.download_url);
   assert.equal(editorHistoryDownload.status(), 403, "Editors must not download private report history");
   const editorHistoryNonceResponse = await editorContext.request.post(base + "/cvsj-fixture.php", { form: { operation: "nonce" } });

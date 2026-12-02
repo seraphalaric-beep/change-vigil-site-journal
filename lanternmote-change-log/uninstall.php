@@ -31,6 +31,7 @@ $cvsj_clear_site_data = static function (): void {
             delete_option( 'cvsj_alert_queue_paused' );
             delete_option( \LanternmoteChangeLog\ScheduledReports::SCHEDULES );
             delete_option( \LanternmoteChangeLog\ScheduledReports::HISTORY );
+            delete_option( 'cvsj_report_archive_key' );
         }
     }
     wp_clear_scheduled_hook( 'cvsj_cleanup' );
