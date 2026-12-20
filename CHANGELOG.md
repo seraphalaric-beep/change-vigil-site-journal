@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.2.6
+
+* Send an explicit empty search for Activity, reports and exports so a site routing value cannot silently filter out existing events.
+
+## 1.2.5
+
+* Align with the WordPress.org release, including access checks, menu placement, encrypted report storage and external service disclosures.
 * Updated Vite to 8.4.0 for the WordPress admin and toolbar builds.
 
 ## 1.2.4

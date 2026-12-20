@@ -78,6 +78,11 @@ try {
   await page.getByRole("heading", { name: "Lanternmote", exact: true }).waitFor();
   await page.getByText(/\d+ events? on this page/).waitFor();
   assert.ok(activityRequests.some(url => url.searchParams.has("_cvsj_request")), "Activity list requests must bypass shared caches");
+  assert.equal(activityRequests.at(-1).searchParams.get("q"), "", "An empty search must override any site routing value");
+  for (const name of ["Export CSV", "Download HTML report"]) {
+    const href = await page.getByRole("link", { name, exact: true }).getAttribute("href");
+    assert.equal(new URL(href, base).searchParams.get("q"), "", name + " must use the same empty search");
+  }
   const settingsResponse = await api("settings");
   assert.equal(settingsResponse.data.settings.retention, 90);
   assert.equal(settingsResponse.data.settings.woocommerce, false);
@@ -519,13 +524,21 @@ try {
       const dashboardSummary = page.locator(".cvsj-dashboard-event-summary").first();
       await dashboardSummary.waitFor();
       dashboardEvent = await dashboardSummary.innerText();
-      assert.ok(all.events.some(event => event.summary === dashboardEvent), "Dashboard event must exist in the full list response");
+      // The comment checks added events after allResponse. Compare the list opened from this Dashboard.
+      const listResponse = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (url.searchParams.get("rest_route") ?? url.pathname).endsWith("/lanternmote-change-log/v1/events");
+      });
       await page.getByRole("link", { name: "View activity", exact: true }).click();
+      const response = await listResponse;
+      assert.equal(response.status(), 200);
+      assert.equal(new URL(response.url()).searchParams.get("q"), "");
+      assert.ok((await response.json()).events.some(event => event.summary === dashboardEvent), "Dashboard event must exist in the full list response");
     }
     const activityTable = page.getByRole("table", { name: "Activity events" });
     await activityTable.waitFor();
     if (!skipRegression) {
-      await activityTable.getByText(dashboardEvent, { exact: true }).waitFor();
+      await activityTable.getByText(dashboardEvent, { exact: true }).first().waitFor();
     }
     assert.equal((await api("events", { query: { q: "Housing Guide", action: "content_edited" } })).data.events.length, 1);
 

@@ -3,7 +3,7 @@
 ## Install and investigate
 
 1. On a disposable or staging site running WordPress 6.9 or later and PHP 8.3 or later, open **Plugins**, then **Add New Plugin**, then **Upload Plugin**.
-2. Upload the installable ZIP from the local `release/lanternmote-change-log.1.2.3.zip`, install it, and activate it. Confirm Settings shows version 1.2.3. The main Dashboard shows activity counts and recent changes. Open **Lanternmote** near the top of the admin menu to investigate.
+2. Upload `release/lanternmote-change-log.1.2.6.zip`, install it, and activate it. Confirm Settings shows version 1.2.6. Compare the latest event on the Dashboard with the first page under **Lanternmote**. Search for an item, clear the search and confirm recent activity returns.
 3. Create a test page named **Housing Guide**, publish it, and move it back to Draft. Add a few unrelated edits to make the list realistic.
 4. Ask another administrator to start on the Activity screen with only the page name, without a date, user, or event hint. Record the elapsed time and whether they correctly find the unexpected change, identify the user, and verify the previous status without help. Pass if all are correct in under 30 seconds.
 5. Open an event, check the previous and new values, and try the actor and affected item links. Combine search with the Action and Severity filters, reload the URL, and verify that CSV export contains every matching row and any captured previous and new values.
@@ -140,3 +140,17 @@ The final upload ZIP has SHA256 `e88402c5a11bf467d32054e7f2719b63d2311bdfd2083c4
 The local install ZIP was built with `npm run package` and installed on WordPress 7.1.4, PHP 8.5.12 and MariaDB 11.4.13. Every installed plugin file matched the ZIP. The security and interface checks (`tools/quality.mjs`) passed, with zero browser errors and zero violations in 12 axe scans across five widths from 320 to 1440 pixels. The automated activity pilot (`tools/pilot.mjs`, full mode) passed. The separate Dashboard regression comparison was skipped by request. The run logged WordPress core warnings about a missing comment author URL in fixture comments. Compatibility on other WordPress and PHP versions was not rerun for this candidate.
 
 With 100,000 events the first REST page took 175 ms and the filtered page took 348 ms at the 95th percentile. The automated investigation took 1.198 seconds. Visual inspection covered the desktop and mobile Activity screen, mobile details, Dashboard and Settings. The directory ZIP was checked against its source files, image dimensions, file size limits and all four numbered readme captions.
+
+## 1.2.6 Activity search candidate
+
+The published 1.2.5 build showed 50 events on a disposable WordPress 7.2 site with PHP 8.5.12 and MariaDB 11.4.13. A local browser test supplied a routing path as the search parameter only when the request omitted it. The Dashboard still showed activity but the list returned zero events. An explicit blank search restored 50 events. This simulates the symptom without assuming which component supplied a value on the affected site.
+
+After installing the 1.2.6 ZIP over 1.2.5, the same browser check showed the newest Dashboard event, 50 rows, another 50 after selecting Older, 618 events in statistics, and seeded events in CSV and HTML downloads. A separate URL check passed 48 combinations of search terms, routes, network and site views, and permalink formats. The network URL check did not run a separate Multisite installation.
+
+All 127 installed files matched the final ZIP. The published 1.2.5 access checks, encrypted report handling and uninstall cleanup were preserved. Repacking with `python tools/package.py` produced the same SHA256 digest, `f7e6313b65c60b20e4a397c6eed4df4abc8977c137405fd71ab1cc786c14c89b`.
+
+The automated `node tools/quality.mjs` checks passed with zero browser errors and zero violations across 12 accessibility scans at five widths from 320 to 1440 pixels. Anonymous reads and downloads were denied with 401. Editor reads, downloads and settings changes were denied with 403. Manual inspection of the 320 pixel details panel confirmed that the injected test text was visible as text.
+
+The initial full pilot run compared a Dashboard event against an older list captured before the comment tests created more activity. The test now compares the Dashboard with the response to View activity and the visible table.
+
+The corrected full `node tools/pilot.mjs` run passed, including Dashboard navigation, item and text filters, exports and the automated investigation (1.094 seconds). At 100,000 events, REST response times at the 95th percentile were 188 ms for the first page and 337 ms for a filtered search. Desktop and mobile Activity screenshots were checked manually. Other WordPress and PHP versions were not rerun. No production installation or live verification of the new build was performed.

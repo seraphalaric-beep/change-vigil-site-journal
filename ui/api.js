@@ -59,7 +59,8 @@ export function apiUrl(path, query = {}) {
     url.pathname += path;
   }
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value) url.searchParams.set(key, value);
+    // Some sites supply their own q for routing when a request omits it.
+    if (value || (key === "q" && value === "")) url.searchParams.set(key, value);
   }
   url.searchParams.set("_cvsj_request", `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   return url;
